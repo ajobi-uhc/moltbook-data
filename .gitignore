@@ -8,3 +8,6 @@ __pycache__/
 # IDE
 .idea/
 .vscode/
+data/*
+venv/
+.cache/

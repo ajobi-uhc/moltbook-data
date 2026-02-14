@@ -29,12 +29,12 @@ DATA_DIR = Path("data")
 
 # Rate limiting: 100 requests/min = ~1.67/sec
 # With parallel requests, we batch and add delays
-MAX_CONCURRENT = 10  # Concurrent requests
-BATCH_DELAY = 0.5    # Delay between batches to respect rate limits
+MAX_CONCURRENT = 50  # Concurrent requests
+BATCH_DELAY = 0.3    # Delay between batches to respect rate limits
 
 # Retry configuration
-MAX_RETRIES = 3
-RETRY_BACKOFF_BASE = 2.0  # Exponential backoff: 2s, 4s, 8s
+MAX_RETRIES = 5
+RETRY_BACKOFF_BASE = 2.0  # Exponential backoff: 2s, 4s, 8s, 16s, 32s
 
 console = Console()
 
@@ -235,6 +235,15 @@ class AsyncMoltbookClient:
                     self.not_found_count += 1
                     return None
 
+                # 429 rate limit - always retry with backoff
+                if status == 429 and attempt < MAX_RETRIES:
+                    delay = RETRY_BACKOFF_BASE ** (attempt + 1)  # longer backoff for rate limits
+                    if attempt == 0:
+                        console.print(f"[yellow]Rate limited, backing off {delay}s...[/yellow]")
+                    await asyncio.sleep(delay)
+                    last_error = e
+                    continue
+
                 # 5xx errors are retryable
                 if status >= 500 and attempt < MAX_RETRIES:
                     delay = RETRY_BACKOFF_BASE ** attempt
@@ -320,7 +329,7 @@ async def fetch_all_post_ids(client: AsyncMoltbookClient) -> list[dict]:
     console.print("[bold blue]Fetching post list from feed...[/bold blue]")
 
     while True:
-        data = await client.get("/posts", params={"sort": "new", "offset": offset, "limit": 100})
+        data = await client.get("/posts", params={"sort": "new", "offset": offset, "limit": 50})
 
         if not data or not data.get("success"):
             console.print(f"[yellow]Failed to fetch posts at offset {offset}[/yellow]")
@@ -366,7 +375,7 @@ async def fetch_submolt_list(client: AsyncMoltbookClient) -> list[dict]:
     console.print("[bold blue]Fetching submolt list...[/bold blue]")
 
     while True:
-        data = await client.get("/submolts", params={"offset": offset, "limit": 100})
+        data = await client.get("/submolts", params={"offset": offset, "limit": 50})
 
         if not data or not data.get("success"):
             break
